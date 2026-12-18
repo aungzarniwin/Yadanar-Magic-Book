@@ -107,11 +107,20 @@
 
                 <!-- Submit Button -->
                 <div class="flex flex-wrap gap-3 justify-end">
+                    <input type="file" id="importFile" accept=".json" class="hidden">
+                    <button type="button" id="importBtn"
+                        class="px-4 py-2.5 rounded-xl bg-slate-700/70 hover:bg-slate-600/80 border border-indigo-400/30 text-indigo-100 text-sm font-medium transition cursor-pointer">
+                        📤 Backup ပြန်သွင်းရန်
+                    </button>
                     <button type="button" id="exportBtn"
-                        class="px-5 py-2.5 rounded-xl bg-indigo-700/60 hover:bg-indigo-600/80 border border-indigo-400/30 text-indigo-100 text-sm font-medium transition cursor-pointer">
+                        class="px-4 py-2.5 rounded-xl bg-indigo-700/60 hover:bg-indigo-600/80 border border-indigo-400/30 text-indigo-100 text-sm font-medium transition cursor-pointer">
                         📥 Backup ထုတ်ရန် (JSON)
                     </button>
-                    <button type="submit"
+                    <button type="button" id="cancelEditBtn"
+                        class="hidden px-4 py-2.5 rounded-xl bg-rose-500/30 hover:bg-rose-500/50 border border-rose-400/40 text-rose-100 text-sm font-medium transition cursor-pointer">
+                        ✖ ပြင်ဆင်မှု ပယ်ဖျက်မည်
+                    </button>
+                    <button type="submit" id="submitBtn"
                         class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-900 font-bold shadow-lg transition transform active:scale-95 cursor-pointer">
                         💾 မှတ်စု သိမ်းဆည်းမည်
                     </button>
@@ -121,13 +130,20 @@
 
         <!-- Saved Entries List -->
         <section>
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="text-xl font-semibold text-amber-200 flex items-center gap-2">
-                    <span>📖</span> သိမ်းဆည်းထားသော မှတ်စုများ
-                </h2>
-                <span id="entryCount" class="text-xs px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                    0 စောင်
-                </span>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-xl font-semibold text-amber-200 flex items-center gap-2">
+                        <span>📖</span> သိမ်းဆည်းထားသော မှတ်စုများ
+                    </h2>
+                    <span id="entryCount" class="text-xs px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                        0 စောင်
+                    </span>
+                </div>
+                <!-- Search Input -->
+                <div class="w-full sm:w-64">
+                    <input type="text" id="searchInput" placeholder="🔍 မှတ်စု ရှာဖွေရန်..."
+                        class="w-full px-4 py-2 rounded-xl bg-slate-900/60 border border-indigo-400/30 text-sm text-white placeholder-indigo-300/50 focus:outline-none focus:border-amber-400 transition">
+                </div>
             </div>
 
             <div id="entriesContainer" class="space-y-4">
@@ -147,9 +163,23 @@
         </footer>
     </div>
 
+    <!-- Custom Delete Confirmation Modal -->
+    <div id="deleteModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="glass rounded-2xl p-6 max-w-sm w-full border border-rose-400/30 shadow-2xl">
+            <h3 class="text-lg font-bold text-amber-300 mb-2">မှတ်စု ဖျက်ရန် သေချာပါသလား?</h3>
+            <p class="text-sm text-indigo-200 mb-6">ဖျက်လိုက်သော မှတ်စုကို ပြန်ယူ၍ မရနိုင်ပါ။</p>
+            <div class="flex justify-end gap-3">
+                <button id="cancelDeleteBtn" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm text-white transition cursor-pointer">မဖျက်ပါ</button>
+                <button id="confirmDeleteBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white transition cursor-pointer">ဖျက်မည်</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // Storage Key
         const STORAGE_KEY = 'yadanar_magic_journal_entries';
+        let editingId = null;
+        let pendingDeleteId = null;
 
         // DOM Elements
         const journalForm = document.getElementById('journalForm');
@@ -161,70 +191,38 @@
         const emptyState = document.getElementById('emptyState');
         const entryCount = document.getElementById('entryCount');
         const exportBtn = document.getElementById('exportBtn');
+        const importBtn = document.getElementById('importBtn');
+        const importFile = document.getElementById('importFile');
+        const searchInput = document.getElementById('searchInput');
+        const submitBtn = document.getElementById('submitBtn');
+        const cancelEditBtn = document.getElementById('cancelEditBtn');
+        const deleteModal = document.getElementById('deleteModal');
+        const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+        const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
         const toast = document.getElementById('toast');
         const toastMessage = document.getElementById('toast-message');
-
-        // Set default date to today
-        function setTodayDate() {
-            const today = new Date().toISOString().split('T')[0];
-            entryDate.value = today;
-        }
-
-        // Show Toast Notification (Never use alert)
-        function showToast(msg, isError = false) {
-            toastMessage.textContent = msg;
-            toast.className = `fixed top-5 right-5 z-50 transform transition-all duration-300 px-5 py-3 rounded-xl shadow-lg flex items-center gap-2 border ${
-                isError ? 'bg-rose-600 border-rose-400/50 text-white' : 'bg-emerald-600 border-emerald-400/50 text-white'
-            }`;
-            toast.classList.remove('hidden');
-            setTimeout(() => {
-                toast.classList.add('hidden');
-            }, 3000);
-        }
-
-        // Load entries from LocalStorage
-        function getEntries() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                return raw ? JSON.parse(raw) : [];
-            } catch (e) {
-                console.error('Error loading entries:', e);
-                return [];
-            }
-        }
-
-        // Save entries to LocalStorage
-        function saveEntries(entries) {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-            } catch (e) {
-                showToast('သိမ်းဆည်းရာတွင် အမှားအယွင်းရှိပါသည်။', true);
-            }
-        }
-
-        // Format date nicely
-        function formatDate(dateStr) {
-            const options = { year: 'numeric', month: 'long', day: 'numeric' };
-            try {
-                return new Date(dateStr).toLocaleDateString('en-GB', options);
-            } catch {
-                return dateStr;
-            }
-        }
-
-        // Render all entries
+        // Render all entries (with search filter)
         function renderEntries() {
             const entries = getEntries();
-            entryCount.textContent = `${entries.length} စောင်`;
+            const query = searchInput.value.trim().toLowerCase();
 
-            if (entries.length === 0) {
+            const filtered = entries.filter(entry =>
+                entry.title.toLowerCase().includes(query) ||
+                entry.content.toLowerCase().includes(query) ||
+                entry.mood.toLowerCase().includes(query) ||
+                entry.date.includes(query)
+            );
+
+            entryCount.textContent = `${filtered.length} စောင်`;
+
+            if (filtered.length === 0) {
                 entriesContainer.innerHTML = '';
                 emptyState.classList.remove('hidden');
                 return;
             }
 
             emptyState.classList.add('hidden');
-            entriesContainer.innerHTML = entries
+            entriesContainer.innerHTML = filtered
                 .sort((a, b) => new Date(b.date) - new Date(a.date) || b.id - a.id)
                 .map(entry => `
                     <article class="glass rounded-2xl p-5 sm:p-6 transition hover:border-amber-400/40">
@@ -236,10 +234,16 @@
                                     <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-400/30">${escapeHtml(entry.mood)}</span>
                                 </div>
                             </div>
-                            <button onclick="deleteEntry(${entry.id})"
-                                class="text-xs px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-400/30 transition cursor-pointer">
-                                ဖျက်မည်
-                            </button>
+                            <div class="flex items-center gap-2">
+                                <button onclick="editEntry(${entry.id})"
+                                    class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 border border-amber-400/30 transition cursor-pointer">
+                                    ပြင်မည်
+                                </button>
+                                <button onclick="requestDeleteEntry(${entry.id})"
+                                    class="text-xs px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-400/30 transition cursor-pointer">
+                                    ဖျက်မည်
+                                </button>
+                            </div>
                         </div>
                         <p class="text-slate-100 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">${escapeHtml(entry.content)}</p>
                     </article>
@@ -253,35 +257,122 @@
             return div.innerHTML;
         }
 
-        // Add new entry
-        journalForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-
-            const newEntry = {
-                id: Date.now(),
-                date: entryDate.value,
-                mood: entryMood.value,
-                title: entryTitle.value.trim(),
-                content: entryContent.value.trim()
-            };
-
-            const entries = getEntries();
-            entries.push(newEntry);
-            saveEntries(entries);
-
+        // Reset form state
+        function resetFormState() {
+            editingId = null;
             journalForm.reset();
             setTodayDate();
+            submitBtn.innerHTML = '💾 မှတ်စု သိမ်းဆည်းမည်';
+            cancelEditBtn.classList.add('hidden');
+        }
+
+        // Add or Update entry
+        journalForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const entries = getEntries();
+
+            if (editingId !== null) {
+                const index = entries.findIndex(item => item.id === editingId);
+                if (index !== -1) {
+                    entries[index] = {
+                        ...entries[index],
+                        date: entryDate.value,
+                        mood: entryMood.value,
+                        title: entryTitle.value.trim(),
+                        content: entryContent.value.trim()
+                    };
+                    saveEntries(entries);
+                    showToast('မှတ်စုကို ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ! ✨');
+                }
+            } else {
+                const newEntry = {
+                    id: Date.now(),
+                    date: entryDate.value,
+                    mood: entryMood.value,
+                    title: entryTitle.value.trim(),
+                    content: entryContent.value.trim()
+                };
+                entries.push(newEntry);
+                saveEntries(entries);
+                showToast('ရတနာမှတ်စု အသစ်ကို သိမ်းဆည်းပြီးပါပြီ! ✨');
+            }
+
+            resetFormState();
             renderEntries();
-            showToast('ရတနာမှတ်စု အသစ်ကို သိမ်းဆည်းပြီးပါပြီ! ✨');
         });
 
-        // Delete entry
-        window.deleteEntry = function(id) {
-            const entries = getEntries().filter(item => item.id !== id);
-            saveEntries(entries);
-            renderEntries();
-            showToast('မှတ်စုကို ဖျက်လိုက်ပါပြီ။');
+        // Edit entry
+        window.editEntry = function(id) {
+            const entry = getEntries().find(item => item.id === id);
+            if (!entry) return;
+
+            editingId = id;
+            entryDate.value = entry.date;
+            entryMood.value = entry.mood;
+            entryTitle.value = entry.title;
+            entryContent.value = entry.content;
+
+            submitBtn.innerHTML = '✨ ပြင်ဆင်မှု သိမ်းမည်';
+            cancelEditBtn.classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         };
+
+        cancelEditBtn.addEventListener('click', resetFormState);
+
+        // Request delete (Open custom modal)
+        window.requestDeleteEntry = function(id) {
+            pendingDeleteId = id;
+            deleteModal.classList.remove('hidden');
+            deleteModal.classList.add('flex');
+        };
+
+        cancelDeleteBtn.addEventListener('click', () => {
+            pendingDeleteId = null;
+            deleteModal.classList.add('hidden');
+            deleteModal.classList.remove('flex');
+        });
+
+        confirmDeleteBtn.addEventListener('click', () => {
+            if (pendingDeleteId !== null) {
+                const entries = getEntries().filter(item => item.id !== pendingDeleteId);
+                saveEntries(entries);
+                renderEntries();
+                showToast('မှတ်စုကို ဖျက်လိုက်ပါပြီ။');
+            }
+            pendingDeleteId = null;
+            deleteModal.classList.add('hidden');
+            deleteModal.classList.remove('flex');
+        });
+
+        // Search input listener
+        searchInput.addEventListener('input', renderEntries);
+
+        // Import entries from JSON file
+        importBtn.addEventListener('click', () => importFile.click());
+        importFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const imported = JSON.parse(event.target.result);
+                    if (Array.isArray(imported)) {
+                        const existing = getEntries();
+                        const existingIds = new Set(existing.map(item => item.id));
+                        const merged = [...existing, ...imported.filter(item => item && item.id && !existingIds.has(item.id))];
+                        saveEntries(merged);
+                        renderEntries();
+                        showToast('Backup မှတ်စုများကို အောင်မြင်စွာ ပြန်သွင်းပြီးပါပြီ!');
+                    } else {
+                        showToast('ဖိုင်ပုံစံ မမှန်ကန်ပါ။', true);
+                    }
+                } catch {
+                    showToast('Backup ဖိုင်ဖတ်ရာတွင် အမှားရှိပါသည်။', true);
+                }
+                importFile.value = '';
+            };
+            reader.readAsText(file);
+        });
 
         // Export entries as JSON file
         exportBtn.addEventListener('click', () => {
